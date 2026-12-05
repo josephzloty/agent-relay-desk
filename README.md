@@ -6,9 +6,11 @@ Agent Relay Desk is a local bridge for desktop coding agents working in the same
 
 See how to start Relay with Docker, invite both chats to the same project, and continue in Codex when Claude hits a limit.
 
-[![Play the Agent Relay Desk walkthrough](docs/media/walkthrough-preview.jpg)](docs/media/agent-relay-walkthrough.mp4)
+[![Play the Agent Relay Desk walkthrough in your browser](docs/media/walkthrough-preview.jpg)][walkthrough]
 
-[Watch the walkthrough (1:43, narrated and captioned)](docs/media/agent-relay-walkthrough.mp4)
+[Watch in your browser (1:43, narrated and captioned)][walkthrough] · [Download the MP4](https://raw.githubusercontent.com/josephzloty/agent-relay-desk/main/docs/media/agent-relay-walkthrough.mp4)
+
+[walkthrough]: https://cdn.jsdelivr.net/gh/josephzloty/agent-relay-desk@80c7f823861ef36ba98a822e4652b7803d563a0b/docs/media/agent-relay-walkthrough.mp4
 
 ## Why I built it
 
@@ -161,7 +163,7 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-The architecture and release stages are recorded in the [design plan](claude-chatgpt-bridge.md).
+For the runtime diagram, message delivery flow, and Docker and host storage layouts, see the [architecture guide](ARCHITECTURE.md).
 
 ## License
 
