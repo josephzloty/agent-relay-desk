@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-relay-local"
 version = "0.1.0"
-description = "A local mailbox for coding agents in the same project"
+description = "Open-source local mailbox for Claude Code, Codex, Cursor, and other coding agents to share project briefs, exchange messages, and hand off work."
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.12,<2"]
 license = "MIT"
