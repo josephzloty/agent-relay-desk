@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="724" height="228" viewBox="0 0 724 228" role="img" aria-labelledby="title desc">
+  <title id="title">How a handoff works</title>
+  <desc id="desc">Claude Code posts a review request to the project mailbox. Invited chats in Codex, Cursor, or OpenCode can read it and reply.</desc>
+  <rect width="724" height="228" rx="12" fill="#f5f7fa"/>
+
+  <!-- The sending chat and mailbox align with the middle recipient. -->
+  <g fill="none" stroke="#50627a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M202 114 H246 m-6 -5 6 5 -6 5"/>
+    <path d="M460 114 H486 M486 48 V180"/>
+    <path d="M486 48 H510 m-6 -5 6 5 -6 5"/>
+    <path d="M486 114 H510 m-6 -5 6 5 -6 5"/>
+    <path d="M486 180 H510 m-6 -5 6 5 -6 5"/>
+  </g>
+
+  <rect x="16" y="72" width="186" height="84" rx="10" fill="#ffffff" stroke="#97a6b7"/>
+  <rect x="248" y="72" width="212" height="84" rx="10" fill="#173e46"/>
+  <g fill="#e5f1ee" stroke="#8cb1a8">
+    <rect x="512" y="24" width="196" height="48" rx="10"/>
+    <rect x="512" y="90" width="196" height="48" rx="10"/>
+    <rect x="512" y="156" width="196" height="48" rx="10"/>
+  </g>
+
+  <g font-family="Arial, sans-serif">
+    <g font-size="22" font-weight="bold" fill="#193139">
+      <text x="109" y="110" text-anchor="middle">Claude Code</text>
+      <text x="354" y="110" text-anchor="middle" fill="#ffffff">Project mailbox</text>
+      <text x="610" y="56" text-anchor="middle">Codex</text>
+      <text x="610" y="122" text-anchor="middle">Cursor</text>
+      <text x="610" y="188" text-anchor="middle">OpenCode</text>
+    </g>
+    <g font-size="16">
+      <text x="109" y="135" text-anchor="middle" fill="#354b59">Requests a review</text>
+      <text x="354" y="135" text-anchor="middle" fill="#e1efec">Shared brief and replies</text>
+    </g>
+  </g>
+</svg>
