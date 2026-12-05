@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Relay Desk</title>
+  <style>
+    :root { color-scheme:dark; --bg:#111512; --panel:#191f1b; --panel2:#222b24; --line:#3b493f; --text:#f3f2df; --muted:#bfcbc1; --accent:#ccfa70; --warn:#f6bd65; --bad:#fa8d8d; --body-size:1.0625rem; --detail-size:.9375rem; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:var(--body-size)/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    button,input,select,textarea { font:inherit; }
+    button { background:var(--accent); color:#072321; border:0; border-radius:9px; padding:9px 13px; font-weight:700; cursor:pointer; }
+    button:hover { filter:brightness(1.1); }
+    button.secondary { color:var(--text); background:var(--panel2); border:1px solid var(--line); }
+    button.danger { color:var(--bad); background:transparent; border:1px solid #774b56; }
+    input,select,textarea { color:var(--text); background:#0e1729; border:1px solid var(--line); border-radius:8px; padding:9px 10px; min-width:0; }
+    input:focus,select:focus,textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+    input[type=checkbox] { accent-color:var(--accent); }
+    .shell { max-width:1360px; margin:auto; padding:24px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; margin-bottom:26px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .mark { display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:var(--accent); color:#092a28; font-size:24px; font-weight:900; }
+    h1,h2,h3,p { margin:0; } h1 { font-size:1.625rem; letter-spacing:-.025em; } h2 { font-size:1.375rem; letter-spacing:-.015em; } h3 { font-size:1.125rem; }
+    h1,h2,h3 { line-height:1.25; }
+    .sub,.muted { color:var(--muted); } .sub { margin-top:2px; }
+    .tag { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:999px; padding:4px 9px; color:var(--muted); font-size:var(--detail-size); }
+    .tag.good { color:var(--accent); border-color:#2a716b; } .tag.warn { color:var(--warn); border-color:#806347; } .tag.bad { color:var(--bad); border-color:#774b56; }
+    .layout { display:grid; grid-template-columns:clamp(17rem,23vw,20rem) minmax(0,1fr); gap:20px; }
+    .stack { display:grid; gap:16px; align-content:start; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; box-shadow:0 14px 34px #0002; }
+    .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .panel-head .muted { font-size:var(--detail-size); }
+    .project { display:block; width:100%; text-align:left; border-radius:10px; background:transparent; color:var(--text); padding:11px; margin:3px 0; border:1px solid transparent; }
+    .project.active { border-color:#358c83; background:#143c42; } .project small { display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .project-tabs { display:flex; gap:6px; margin-bottom:10px; }
+    .project-tabs button { flex:1; padding:7px 9px; }
+    form { display:grid; gap:12px; } label { display:grid; gap:6px; color:var(--text); font-size:1rem; font-weight:600; }
+    input,select,textarea { font-size:var(--body-size); font-weight:400; }
+    input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
+    small { font-size:var(--detail-size); font-weight:400; }
+    .row { display:flex; gap:9px; align-items:center; flex-wrap:wrap; } .row > label { flex:1; min-width:110px; }
+    .folder-input { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+    .main { display:grid; gap:18px; min-width:0; }
+    .summary { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+    .metric { padding:15px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); }
+    .metric strong { display:block; font-size:24px; line-height:1.2; }
+    .metric span { color:var(--muted); font-size:var(--detail-size); }
+    .notice { padding:13px 15px; border-radius:11px; border:1px solid #806347; background:#4e3f2e55; color:#ffe2b2; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:18px; }
+    .agent,.conversation { border:1px solid var(--line); background:var(--panel2); border-radius:12px; padding:13px; margin-top:10px; }
+    .agent-head,.conversation-head { display:flex; align-items:start; justify-content:space-between; gap:8px; }
+    .agent-head small { display:block; color:var(--muted); }
+    .meter { height:6px; border-radius:99px; background:#33455e; overflow:hidden; margin:12px 0 6px; }
+    .meter > span { display:block; height:100%; background:var(--accent); }
+    .meter.warn > span { background:var(--warn); }
+    .agent .detail { color:var(--muted); font-size:var(--detail-size); }
+    .actor { margin-top:10px; padding:9px; border:1px solid var(--line); border-radius:9px; background:#111b2e; }
+    .actor form { display:flex; gap:7px; align-items:end; margin-top:6px; }
+    .actor form label { flex:1; }
+    .agent form { margin-top:11px; grid-template-columns:1fr 1fr auto; align-items:end; }
+    .agent form input { width:100%; }
+    .checklist { display:flex; flex-wrap:wrap; gap:7px; }
+    .checklist label { display:flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--panel2); padding:7px 9px; border-radius:8px; color:var(--text); }
+    .conversation { cursor:pointer; } .conversation.active { border-color:var(--accent); }
+    .conversation p { color:var(--muted); margin-top:5px; font-size:var(--detail-size); }
+    .thread { max-height:430px; overflow:auto; display:grid; gap:10px; margin:16px 0; }
+    .message { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:11px; }
+    .message header { flex-wrap:wrap; gap:4px 16px; margin:0 0 8px; font-size:var(--detail-size); color:var(--muted); }
+    .message p,.brief-text,.guide,.handoff p { max-width:72ch; }
+    .message p { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .handoff { border:1px solid #806347; background:#3c3229; border-radius:11px; padding:12px; margin-top:10px; }
+    .handoff p { white-space:pre-wrap; margin:6px 0 10px; }
+    .empty { color:var(--muted); padding:14px 0; }
+    .mono { font:var(--detail-size)/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+    #toast { position:fixed; right:22px; bottom:22px; max-width:420px; border:1px solid var(--accent); background:#173b40; color:var(--text); padding:12px 15px; border-radius:10px; box-shadow:0 10px 40px #0009; display:none; white-space:pre-wrap; z-index:10; }
+    @media(max-width:1000px) { .layout { grid-template-columns:1fr; } .grid { grid-template-columns:1fr; } }
+    @media(max-width:600px) { .shell { padding:14px; } header { align-items:start; } .summary { grid-template-columns:1fr 1fr 1fr; } .agent form { grid-template-columns:1fr 1fr; } .agent form button { grid-column:span 2; } }
+
+    .shell>header { border-bottom:1px solid var(--line); padding-bottom:18px; }
+    .mark { background:var(--accent); color:#20271b; border-radius:10px; position:relative; }
+    .mark::before,.mark::after { content:""; position:absolute; width:19px; height:7px; border:3px solid currentColor; border-radius:8px; transform:rotate(-40deg); }
+    .mark::before { margin:-6px 0 0 -7px; } .mark::after { margin:7px 0 0 7px; }
+    .panel { border-radius:10px; box-shadow:none; }
+    .panel-head { align-items:baseline; }
+    input,select,textarea,.actor { background:#111813; }
+    button { border-radius:6px; } button:disabled { opacity:.45; cursor:default; }
+    button:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .project.active,.conversation.active { background:#283420; border-color:#77934f; }
+    .tag.good { border-color:#566d43; } .meter { background:#394637; }
+    .overview,.welcome { background-color:#20291f; background-image:radial-gradient(#354333 1px,transparent 1px); background-size:14px 14px; }
+    .overview h2,.welcome h2 { font-size:clamp(1.875rem,3vw,2.625rem); line-height:1.15; letter-spacing:-.03em; }
+    .overview .metric { border-radius:5px; background:#171f18; } .metric strong { font-family:Consolas,monospace; color:var(--accent); }
+    .welcome { min-height:350px; padding:clamp(20px,4vw,58px); display:grid; align-content:center; gap:14px; }
+    .welcome p { max-width:48ch; color:#c4cec0; } .welcome button { justify-self:start; }
+    .route { display:flex; align-items:center; width:min(100%,320px); margin-bottom:14px; color:var(--accent); }
+    .route i { display:block; width:18px; height:18px; border:2px solid currentColor; border-radius:50%; background:#20291f; }
+    .route i:nth-child(3) { width:27px; height:27px; border-radius:6px; transform:rotate(45deg); background:var(--accent); }
+    .route b { flex:1; height:2px; background:currentColor; }
+    button.conversation { width:100%; text-align:left; color:var(--text); font-weight:400; }
+    .conversation-card { display:flex; align-items:center; gap:8px; }
+    .conversation-card .conversation { flex:1; min-width:0; }
+    .conversation-card > button.danger { flex:none; }
+    .main,.stack,.panel,.panel-head>div,.metric { min-width:0; } h2,h3,.handoff p { overflow-wrap:anywhere; }
+    .summary { grid-template-columns:repeat(3,minmax(0,1fr)); } .panel-head,.agent-head,.conversation-head { flex-wrap:wrap; }
+    @media(max-width:600px) { .summary { gap:5px; } .metric { padding:8px; } .shell>header .sub { font-size:var(--detail-size); } .layout { gap:12px; } }
+    .flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0 0 22px; gap:1px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--line); }
+    .flow a { display:flex; align-items:center; gap:10px; padding:14px; color:var(--muted); text-decoration:none; background:var(--panel); font-weight:600; }
+    .flow b { display:grid; place-items:center; width:24px; height:24px; flex:none; border-radius:50%; border:1px solid var(--line); font:600 var(--detail-size) Consolas,monospace; }
+    .flow [aria-current=step] { color:var(--text); background:#293325; } .flow [aria-current=step] b { background:var(--accent); color:#16200b; }
+    .flow a[aria-disabled=true] { color:#acb9ae; } .flow a:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+    .guide { margin-bottom:14px; color:var(--muted); } .launch-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; border-top:1px solid var(--line); padding:10px 0; }
+    .site-footer { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; margin-top:28px; padding:20px 0; border-top:1px solid var(--line); color:var(--muted); font-size:1rem; }
+    .credit { border-left:3px solid var(--accent); padding-left:13px; }
+    .credit a { display:block; width:fit-content; font-size:clamp(1.375rem,2vw,1.625rem); font-weight:700; letter-spacing:-.03em; }
+    .site-footer a { color:var(--text); text-decoration:underline; text-underline-offset:3px; }
+    .site-footer a:hover { color:var(--accent); }
+    .credit a { color:var(--accent); text-decoration:none; } .credit a:hover { text-decoration:underline; }
+    #project-path-help { overflow-wrap:anywhere; } #project-path-help:empty { display:none; }
+    #folder-dialog { width:min(460px,calc(100% - 28px)); max-height:85dvh; padding:22px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; box-shadow:0 18px 60px #0006; }
+    #folder-dialog::backdrop { background:#080e0bcc; }
+    #folder-location { padding:10px 12px; margin:12px 0; background:var(--bg); border-radius:6px; color:var(--accent); }
+    #folder-list { max-height:36dvh; overflow:auto; }
+    .folder-row { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:11px 8px; background:transparent; color:var(--text); border-bottom:1px solid var(--line); border-radius:0; overflow-wrap:anywhere; }
+    .folder-row::before { content:""; flex:none; width:16px; height:11px; border-radius:2px; background:#abc781; box-shadow:-3px -4px 0 -2px #abc781; }
+    .folder-row::after { content:"›"; margin-left:auto; color:var(--muted); }
+    .folder-row:hover,.folder-row:focus-visible { background:var(--panel2); } .folder-row:focus-visible { outline-offset:-2px; }
+    .picker-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding-top:16px; }
+    @media (prefers-reduced-motion:no-preference) {
+      @keyframes arrive { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+      .shell,.folder-picker[open],#toast { animation:arrive 180ms ease-out; }
+      button,.flow a,.site-footer a { transition:background-color 150ms,color 150ms,filter 150ms,transform 150ms; }
+      button:active:enabled { transform:translateY(1px); }
+    }
+    .member-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .pause-control { width:100%; } .pause-control summary { cursor:pointer; color:var(--warn); }
+    .pause-form { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:9px 0; }
+    .pause-form .wide { grid-column:1/-1; } .pause-form button { justify-self:start; }
+    .availability { margin-top:4px; color:var(--muted); font-size:var(--detail-size); }
+    fieldset { margin:0; padding:8px 0; border:0; min-width:0; } legend { color:var(--muted); font-weight:600; } textarea { resize:vertical; }
+    .brief-text,.message p { line-height:1.65; }
+    .brief-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; } #launch { scroll-margin:16px; } .agent .detail { margin-top:6px; }
+    @media(max-width:30rem) { .summary { grid-template-columns:1fr; } .metric { display:flex; align-items:baseline; gap:12px; } .shell>header { flex-wrap:wrap; gap:10px; } .conversation-card { flex-wrap:wrap; } .pause-form { grid-template-columns:1fr; } }
+    @media(max-width:720px) { .flow { grid-template-columns:repeat(2,minmax(0,1fr)); } .flow a { padding:10px; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand"><div class="mark" aria-hidden="true"></div><div><h1>Agent Relay Desk</h1><p class="sub">Local conversations for your desktop agents</p></div></div>
+      <span class="tag good">● Local only</span>
+    </header>
+    <nav id="flow" class="flow" aria-label="Conversation setup"></nav>
+    <div class="layout">
+      <aside class="stack">
+        <section class="panel"><div class="panel-head"><h2>Projects</h2></div><div id="project-tabs" class="project-tabs"></div><div id="projects"></div></section>
+        <section class="panel" id="project-setup"><div class="panel-head"><h2>Add project</h2></div>
+          <form id="project-form"><label for="project-path">Project folder</label><div class="folder-input"><input id="project-path" name="path" required placeholder="Folder path" aria-describedby="project-path-help"><button type="button" class="secondary" data-choose-folder>Browse&#8230;</button></div><small id="project-path-help" class="muted"></small><label>Display name<input name="name" placeholder="Optional"></label><button>Add project</button></form>
+        </section>
+      </aside>
+      <main class="main" id="main"><section class="panel welcome"><div class="route" aria-hidden="true"><i></i><b></b><i></i><b></b><i></i></div><h2>Connect your first project</h2><p>Choose a local project folder, add the agents working there, then start their first conversation.</p><button type="button" data-choose-folder>Choose project folder</button></section></main>
+    </div>
+    <footer class="site-footer"><span class="credit">Agent Relay Desk · Created by <a href="https://github.com/josephzloty" target="_blank" rel="noopener noreferrer">Joseph M</a></span><span>Reach out on <a href="https://www.linkedin.com/in/joseph-madanu" target="_blank" rel="noopener noreferrer">LinkedIn</a></span></footer>
+  </div>
+  <dialog id="folder-dialog" class="folder-picker" aria-labelledby="folder-title">
+    <h2 id="folder-title">Choose a project folder</h2>
+    <p class="sub">For the system dialog, run <code>python -m agent_relay.desktop_picker</code> on your computer from the Relay Desk checkout.</p>
+    <p id="folder-location" class="mono" tabindex="-1"></p>
+    <button type="button" id="folder-up" class="secondary">Up one level</button>
+    <p id="folder-status" class="muted" role="status"></p>
+    <div id="folder-list"></div>
+    <div class="picker-actions"><button type="button" id="folder-cancel" class="secondary">Cancel</button><button type="button" id="folder-select">Use this folder</button></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+  <script>
+    let state = null, projectId = localStorage.getItem('relay_project'), conversationId = localStorage.getItem('relay_conversation');
+    let projectView = localStorage.getItem('relay_project_view') === 'archive' ? 'archive' : 'active';
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const short = v => String(v || '').slice(0, 8);
+    const count = v => Number(v).toLocaleString();
+    function contextStatus(s) {
+      if (!s) return 'Context unknown';
+      const window = s.context_window_tokens, used = s.used_tokens;
+      const remaining = s.remaining_tokens ?? (window != null && used != null && used <= window ? window-used : null);
+      const source = s.usage_source === 'estimate' ? ' · estimate' : s.usage_source === 'client_reported' ? ' · reported' : '';
+      if (window != null && used != null && used <= window) return `${count(used)} / ${count(window)} context used · ${count(remaining)} remaining${source}`;
+      if (remaining != null) return `${count(remaining)} context tokens remaining · window unknown${source}`;
+      return 'Context unknown';
+    }
+    const clients = {codex:'Codex', claude:'Claude Code', cursor:'Cursor', opencode:'OpenCode', custom:'Other MCP client'};
+    const welcomePanel = document.querySelector('#main .welcome');
+    function renderFlow(project, ready, conversation) {
+      const steps = [['Project folder','project-setup',true],['Add agents','agents',project],['Write brief','brief',ready],['Open chats','launch',conversation]];
+      const active = !project ? 0 : !ready ? 1 : !conversation ? 2 : 3;
+      document.getElementById('flow').innerHTML = steps.map(([label,target,enabled],i)=>
+        `<a ${enabled ? `href="#${target}"` : 'aria-disabled="true"'} ${i===active?'aria-current="step"':''}><b>${i+1}</b>${label}</a>`).join('');
+    }
+    function updateParticipants() {
+      const form = document.getElementById('conversation-form');
+      if (!form) return;
+      const count = form.querySelectorAll('input[name=agent]:checked').length;
+      form.querySelector('button[type=submit]').disabled = count < 2;
+      form.querySelector('output').textContent = count < 2 ? 'Choose at least two participants.' : count+' participants selected';
+    }
+    const time = v => v ? new Date(v).toLocaleString() : 'Never';
+    function toast(message) { const el=document.getElementById('toast'); el.textContent=message; el.style.display='block'; clearTimeout(window.toastTimer); window.toastTimer=setTimeout(()=>el.style.display='none',7000); }
+    function fieldKey(field) {
+      const form=field.form;
+      return JSON.stringify([form.id,form.className,form.dataset.agent,form.dataset.session,form.dataset.actor,field.name,field.type==='checkbox'?field.value:null]);
+    }
+    async function refresh(preserveDrafts=false, submittedForm=null) {
+      try { const res=await fetch('/api/state',{cache:'no-store'}); const next=await res.json();
+        if(preserveDrafts && !submittedForm && document.activeElement?.matches('main input,main select,main textarea')) return;
+        const drafts=new Map();
+        if(preserveDrafts) document.querySelectorAll('main [data-edited]').forEach(field=>{
+          if(field.form!==submittedForm) drafts.set(fieldKey(field),field.type==='checkbox'?field.checked:field.value);
+        });
+        state=next; render();
+        if(drafts.size) document.querySelectorAll('main input, main select, main textarea').forEach(field=>{
+          const key=fieldKey(field);
+          if(!drafts.has(key)) return;
+          if(field.type==='checkbox') field.checked=drafts.get(key); else field.value=drafts.get(key);
+          field.dataset.edited='true';
+        });
+        const client = document.querySelector('#agent-form select');
+        if(client) document.querySelector('#agent-form [name=name]').placeholder=clients[client.value];
+        const help=document.getElementById('project-path-help');
+        help.textContent=state.host_project_root ? 'Choose a folder shared with Docker.' : '';
+        updateParticipants(); }
+      catch(e) { toast('Could not reach the local relay: '+e.message); }
+    }
+    async function request(path, body) {
+      const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Relay-Token':state.csrf_token},body:JSON.stringify(body)});
+      const data=await res.json(); if (!res.ok) throw new Error(data.error || 'Request failed'); return data;
+    }
+    async function post(path, body, submittedForm=null) {
+      const data=await request(path,body); await refresh(Boolean(submittedForm),submittedForm); return data;
+    }
+    function visibleProjects() { return state.projects.filter(p=>projectView==='archive' ? p.archived_at : !p.archived_at); }
+    function selectedProject() { return visibleProjects().find(p=>p.id===projectId); }
+    function projectAgents() { return state.agents.filter(a=>a.project_id===projectId); }
+    function projectConversations() { return state.conversations.filter(c=>c.project_id===projectId); }
+    function render() {
+      if (!state) return;
+      const visible=visibleProjects();
+      if (!selectedProject()) projectId=visible[0]?.id || null;
+      const tabs=document.getElementById('project-tabs');
+      tabs.innerHTML=`<button class="${projectView==='active'?'':'secondary'}" data-project-view="active" aria-pressed="${projectView==='active'}">Active</button><button class="${projectView==='archive'?'':'secondary'}" data-project-view="archive" aria-pressed="${projectView==='archive'}">Archive (${state.projects.filter(p=>p.archived_at).length})</button>`;
+      const projects=document.getElementById('projects');
+      projects.innerHTML=visible.length ? visible.map(p=>`<button class="project ${p.id===projectId?'active':''}" data-project="${esc(p.id)}">${esc(p.name)}<small>${esc(p.display_path||p.path)}</small></button>`).join('') : `<div class="empty">${projectView==='archive'?'No archived projects':'No active projects'}</div>`;
+      document.getElementById('flow').style.display=projectView==='archive'?'none':'';
+      if (!selectedProject()) {
+        renderFlow(false,false,false);
+        const main = document.getElementById('main');
+        if (projectView === 'archive') {
+          main.innerHTML = '<section class="panel welcome"><h2>Archive is empty</h2><p>Archived projects will appear here with their conversation history.</p></section>';
+        } else {
+          main.replaceChildren(welcomePanel);
+        }
+        return;
+      }
+      const p=selectedProject(), agents=projectAgents(), enabledAgents=agents.filter(a=>a.enabled), conversations=projectConversations();
+      if (!conversations.some(c=>c.id===conversationId)) conversationId=conversations[0]?.id || null;
+      const open=conversations.filter(c=>c.state==='open');
+      const pending=state.handoffs.filter(h=>h.decision===null && conversations.some(c=>c.id===h.conversation_id));
+      if (projectView==='archive') {
+        document.getElementById('main').innerHTML=`<section class="panel overview"><div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p><p class="sub">Archived ${time(p.archived_at)}</p></div><button data-restore-project="${esc(p.id)}">Restore project</button></div><p class="guide">Conversation history is preserved. Start new conversations after restoring the project.</p></section>${conversations.length?`<section class="panel"><div class="panel-head"><h2>Conversation history</h2></div>${conversations.map(renderConversation).join('')}</section><section class="panel" id="launch">${renderDetail()}</section>`:''}`;
+        return;
+      }
+      renderFlow(true, enabledAgents.length>=2, Boolean(conversationId));
+      const nextClient = Object.keys(clients).find(key=>!agents.some(a=>a.client===key)) || 'codex';
+      document.getElementById('main').innerHTML=`
+        <section class="panel overview"><div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p></div><div class="row"><span class="tag">Project ${short(p.id)}</span><button class="danger" data-archive-project="${esc(p.id)}">Archive project</button></div></div>
+          <div class="summary"><div class="metric"><strong>${agents.length}</strong><span>agents</span></div><div class="metric"><strong>${open.length}</strong><span>open conversations</span></div><div class="metric"><strong>${pending.length}</strong><span>handoff decisions</span></div></div>
+        </section>
+        <div class="grid"><section class="panel" id="agents"><div class="panel-head"><h2>Add agents</h2></div>
+          <p class="guide">Choose the apps you want in this project. Add each once. You’ll open their chats after writing the brief.</p>
+          <form id="agent-form"><label>Desktop app<select name="client">${Object.entries(clients).map(([key,label])=>`<option value="${key}" ${key===nextClient?'selected':''}>${label}</option>`).join('')}</select></label>
+          <label>Agent name (optional)<input name="name" placeholder="${clients[nextClient]}"></label><button>Add agent</button></form>
+          ${agents.map(renderAgent).join('')}
+        </section><section class="panel" id="brief"><div class="panel-head"><h2>New conversation</h2></div>
+          <p class="guide">Start here before opening the agent chats. Give the discussion a title and describe the outcome you want.</p>
+          <form id="conversation-form"><label>Topic title<input name="topic" required placeholder="Choose a calculator API design"></label>
+          <label>Shared brief<textarea name="context" rows="4" required placeholder="What should the agents discuss, decide, or produce?"></textarea></label>
+          <fieldset><legend>Participants</legend><div class="checklist">${enabledAgents.map(a=>`<label><input type="checkbox" name="agent" value="${esc(a.id)}" ${enabledAgents.length===2?'checked':''}>${esc(a.name)} · ${esc(clients[a.client]||a.client)}</label>`).join('')}</div>
+          <output class="muted" aria-live="polite"></output></fieldset>
+          <label>Maximum messages<input name="max_messages" type="number" min="1" value="20" required></label>
+          <button type="submit">Start conversation</button><small class="muted">Saves one Markdown brief in your project folder.</small></form>
+        </section></div>
+        ${conversations.length?`<section class="panel"><div class="panel-head"><h2>Conversations</h2></div>${conversations.map(renderConversation).join('')}</section>
+        <section class="panel" id="launch" tabindex="-1">${renderDetail()}</section>`:''}`;
+      updateParticipants();
+    }
+    function renderAgent(a) {
+      const unread=state.unread.filter(u=>u.recipient_agent_id===a.id).reduce((n,u)=>n+u.count,0);
+      const actors=state.actors.filter(x=>x.agent_id===a.id);
+      return `<div class="agent"><div class="agent-head"><div><h3>${esc(a.name)}</h3><small>${esc(clients[a.client]||a.client)} · ${a.enabled?'enabled':'disabled'}</small></div><span class="tag">${unread} unread</span></div>
+        ${actors.map(x=>`<div class="detail">Subagent · ${esc(x.actor_name)} · seen ${time(x.last_seen)} · ${esc(contextStatus(x))}</div>`).join('')}
+        <div class="row" style="margin-top:9px"><button class="secondary" data-install="${esc(a.id)}">Check setup</button><button class="secondary" data-toggle="${esc(a.id)}" data-enabled="${a.enabled?'false':'true'}">${a.enabled?'Disable':'Enable'}</button></div></div>`;
+    }
+    function renderConversation(c) {
+      const members=state.participants.filter(x=>x.conversation_id===c.id).map(x=>state.agents.find(a=>a.id===x.agent_id)?.name||'Unknown');
+      return `<div class="conversation-card"><button type="button" class="conversation ${c.id===conversationId?'active':''}" data-conversation="${esc(c.id)}"><div class="conversation-head"><h3>${esc(c.topic)}</h3><span class="tag ${c.state==='open'?'good':''}">${esc(c.state)}</span></div><p>${members.map(esc).join(' · ')} · ${c.message_count}/${c.max_messages} messages</p><small class="mono muted">${esc(c.id)}</small></button>${c.state==='open'?`<button class="danger" data-close="${esc(c.id)}" aria-label="Close conversation ${esc(c.topic)}">Close</button>`:''}</div>`;
+    }
+    function renderDetail() {
+      const c=state.conversations.find(x=>x.id===conversationId && x.project_id===projectId);
+      if (!c) return '<p class="empty">Select a conversation to see its messages and handoffs.</p>';
+      const members=state.participants.filter(x=>x.conversation_id===c.id).map(x=>state.agents.find(a=>a.id===x.agent_id)).filter(Boolean);
+      const messages=state.messages.filter(m=>m.conversation_id===c.id).reverse();
+      const handoffs=state.handoffs.filter(h=>h.conversation_id===c.id);
+      return `<div class="panel-head"><div><h2>${esc(c.topic)}</h2><p class="sub mono">Conversation ${esc(c.id)}</p></div><div class="row">${c.state==='open'?`<button class="danger" data-close="${esc(c.id)}">Close conversation</button>`:''}</div></div>
+        ${c.brief_path?`<details><summary>Shared brief</summary><p class="brief-text">${esc(c.context)}</p><p class="mono muted">${esc(c.brief_path)}</p></details>`:''}
+        ${c.state==='open'?`<h3 style="margin-top:16px">Open the selected chats</h3>
+        <p class="guide">Open or reopen <strong class="mono">${esc(selectedProject().display_path||selectedProject().path)}</strong> in each app. Start a chat, then paste its invitation. The agents share the same brief.</p>
+        ${members.map(a=>{
+          const session=state.participant_sessions?.find(s=>s.conversation_id===c.id && s.agent_id===a.id);
+          const availability=!session?'Waiting to join':session.state==='paused'?'Paused'+(session.resume_at?' · reset '+time(session.resume_at):''):session.state==='active'?'Active':session.state.replaceAll('_',' ');
+          return `<div class="launch-row"><div><strong>${esc(a.name)}</strong> · ${esc(clients[a.client]||a.client)}<div class="availability">${esc(availability)}</div><div class="availability">${esc(contextStatus(session))}</div>${session?.state==='paused'?`<div class="availability">${esc(session.handoff_summary)}</div>`:''}</div><div class="member-actions"><button class="secondary" data-copy="${esc(c.id)}" data-member="${esc(a.id)}">Copy invitation</button>${session?.state==='paused'?`<button data-resume="${esc(a.id)}" class="secondary">Resume</button>`:''}</div>${session?.state==='active'?`<details class="pause-control"><summary>Pause this agent</summary><form class="pause-form" data-agent="${esc(a.id)}"><label>Reason<select name="reason"><option value="rate_limit">Time limit</option><option value="unavailable">Unavailable</option></select></label><label>Expected reset (optional)<input name="resume_at" type="datetime-local"></label><label class="wide">Progress (optional)<textarea name="summary" rows="2" placeholder="What is done, what remains, and what can continue independently?"></textarea></label><button type="submit" class="secondary">Save pause</button></form></details>`:''}</div>`;
+        }).join('')}`:''}
+        ${handoffs.map(h=>`<div class="handoff"><strong>${esc(h.actor_name||h.agent_name)} requested a fresh-chat decision</strong><p>${esc(h.summary)}</p>${h.decision?`<span class="tag">Decision: ${esc(h.decision)}</span>`:`<div class="row"><button data-handoff="${h.id}" data-decision="continue">Continue</button><button data-handoff="${h.id}" data-decision="fresh" class="secondary">Open fresh chat</button><button data-handoff="${h.id}" data-decision="stop" class="danger">Stop</button></div>`}</div>`).join('')}
+        <div class="thread">${messages.length?messages.map(m=>`<article class="message"><header><strong>${esc(m.actor_name||m.sender_name)}</strong><span>${m.actor_name && m.actor_name!==m.sender_name?esc(m.sender_name)+' · ':''}${time(m.created_at)} · #${m.id}${m.kind==='message'?'':' · '+esc(m.kind)}</span></header><p>${esc(m.body)}</p></article>`).join(''):'<p class="empty">Waiting for the first message.</p>'}</div>`;
+    }
+    const folderDialog = document.getElementById('folder-dialog');
+    const folderLocation = document.getElementById('folder-location');
+    const folderUp = document.getElementById('folder-up');
+    const folderSelect = document.getElementById('folder-select');
+    const folderList = document.getElementById('folder-list');
+    const folderStatus = document.getElementById('folder-status');
+    let listingRequest = 0;
+
+    async function showFolder(path) {
+      const currentRequest = ++listingRequest;
+      folderLocation.textContent = path || state.host_project_root;
+      folderStatus.textContent = 'Loading folders…';
+      folderUp.hidden = true;
+      folderSelect.disabled = true;
+      folderList.replaceChildren();
+      folderLocation.focus();
+      try {
+        const listing = await request('/api/folders/list', {path});
+        if (!folderDialog.open || currentRequest !== listingRequest) return;
+        folderLocation.textContent = listing.path;
+        folderUp.hidden = listing.parent === null;
+        folderUp.textContent = '↑ Up one level';
+        folderUp.onclick = () => showFolder(listing.parent);
+        folderStatus.textContent = listing.folders.length ? '' : 'This folder has no subfolders.';
+        for (const name of listing.folders) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'folder-row';
+          row.textContent = name;
+          row.onclick = () => showFolder(listing.path.replace(/[/\\]+$/, '') + '/' + name);
+          folderList.append(row);
+        }
+        folderSelect.disabled = false;
+      } catch (err) {
+        if (!folderDialog.open || currentRequest !== listingRequest) return;
+        folderStatus.textContent = err.message;
+        folderUp.hidden = false;
+        folderUp.textContent = 'Open projects directory';
+        folderUp.onclick = () => showFolder('');
+      }
+    }
+    function useFolder(path) {
+      document.getElementById('project-path').value = path;
+      document.querySelector('#project-form [name=name]').focus();
+    }
+    document.getElementById('folder-cancel').onclick = () => folderDialog.close();
+    folderSelect.onclick = () => {
+      folderDialog.close();
+      useFolder(folderLocation.textContent);
+    };
+
+    let choosingFolder = false;
+    async function chooseDockerFolder(path) {
+      let response;
+      try {
+        response = await fetch('http://127.0.0.1:18765/choose', {
+          method: 'POST',
+          credentials: 'omit',
+          headers: {'Content-Type':'application/json', 'X-Relay-Picker':'1'},
+          body: JSON.stringify({root: state.host_project_root, path})
+        });
+      } catch {
+        folderDialog.showModal();
+        showFolder(path);
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'The system folder dialog could not open.');
+      if (result.path) useFolder(result.path);
+    }
+    async function chooseProjectFolder() {
+      if (choosingFolder) return;
+      const input = document.getElementById('project-path');
+      const browse = document.querySelector('#project-form [data-choose-folder]');
+      choosingFolder = true;
+      browse.disabled = true;
+      browse.textContent = 'Choosing...';
+      try {
+        if (!state) await refresh();
+        if (!state) return;
+        if (state.host_project_root) {
+          await chooseDockerFolder(input.value);
+        } else {
+          const result = await request('/api/folders/choose', {path: input.value});
+          if (result.path) useFolder(result.path);
+        }
+      } catch (err) {
+        toast(err.message);
+        input.focus();
+      } finally {
+        choosingFolder = false;
+        browse.disabled = false;
+        browse.textContent = 'Browse…';
+      }
+    }
+    document.addEventListener('click', async e=>{
+      if(e.target.closest('[data-choose-folder]')) { await chooseProjectFolder(); return; }
+      const view=e.target.closest('[data-project-view]'); if(view){ projectView=view.dataset.projectView; localStorage.setItem('relay_project_view',projectView); projectId=null; conversationId=null; render(); return; }
+      const project=e.target.closest('[data-project]'); if(project){ projectId=project.dataset.project; localStorage.setItem('relay_project',projectId); conversationId=null; render(); return; }
+      const convo=e.target.closest('[data-conversation]'); if(convo){ conversationId=convo.dataset.conversation; localStorage.setItem('relay_conversation',conversationId); render(); return; }
+      const copy=e.target.closest('[data-copy]');
+      if(copy) {
+        const c=state.conversations.find(x=>x.id===copy.dataset.copy);
+        const a=state.agents.find(x=>x.id===copy.dataset.member);
+        const prompt=`Use Agent Relay as ${a.name} (${clients[a.client]||a.client}), using the project MCP server agent_relay_${short(a.id)}. Join conversation ${c.id} about "${c.topic}". ${c.brief_path?`Read the shared project brief at ${c.brief_path}. `:''}Discuss the topic with the other selected participants through the mailbox. The group has a limit of ${c.max_messages} messages. The relay identifies the sender, so do not repeat your name or routine token usage in message bodies. Report current-chat context only when measured; otherwise leave it unknown. If a time limit blocks you, pause with a progress summary if possible. Peers should finish independent work and stop waiting until you resume. Ask me before switching to a fresh chat.`;
+        try { await navigator.clipboard.writeText(prompt); toast('Invitation copied for '+a.name+'.'); }
+        catch { window.prompt('Copy this invitation into '+a.name+'’s chat.',prompt); }
+        return;
+      }
+      const close=e.target.closest('[data-close]'); if(close){ if(!confirm('Close this conversation? Its history will remain available.')) return; try{await post('/api/conversations/close',{conversation_id:close.dataset.close}); toast('Conversation closed.');}catch(err){toast(err.message);} return; }
+      const archive=e.target.closest('[data-archive-project]'); if(archive){ if(!confirm('Archive this project? Open conversations will close, and their history will remain in Archive.')) return; try{const r=await post('/api/projects/archive',{project_id:archive.dataset.archiveProject}); projectId=null; conversationId=null; render(); toast(`Project archived. ${r.closed_conversations} open conversation(s) closed.`);}catch(err){toast(err.message);} return; }
+      const restore=e.target.closest('[data-restore-project]'); if(restore){ try{await post('/api/projects/restore',{project_id:restore.dataset.restoreProject}); projectView='active'; localStorage.setItem('relay_project_view',projectView); projectId=restore.dataset.restoreProject; localStorage.setItem('relay_project',projectId); conversationId=null; render(); toast('Project restored. Its previous conversations remain closed.');}catch(err){toast(err.message);} return; }
+      const install=e.target.closest('[data-install]'); if(install){ try{const r=await post('/api/agents/install',{agent_id:install.dataset.install}); toast(r.setup.join('\n'));}catch(err){toast(err.message);} return; }
+      const toggle=e.target.closest('[data-toggle]'); if(toggle){ try{await post('/api/agents/enabled',{agent_id:toggle.dataset.toggle,enabled:toggle.dataset.enabled==='true'}); toast('Agent availability updated.');}catch(err){toast(err.message);} return; }
+      const resume=e.target.closest('[data-resume]'); if(resume){ try{await post('/api/participants/resume',{conversation_id:conversationId,agent_id:resume.dataset.resume}); toast('Agent resumed. Pending messages are ready.');}catch(err){toast(err.message);} return; }
+      const decision=e.target.closest('[data-handoff]'); if(decision){ try{await post('/api/handoffs/decide',{handoff_id:Number(decision.dataset.handoff),decision:decision.dataset.decision}); toast('Handoff decision saved. Tell the agent in its chat.');}catch(err){toast(err.message);} }
+    });
+    document.addEventListener('submit',async e=>{
+      const f=e.target; e.preventDefault(); const d=new FormData(f);
+      try {
+        if(f.id==='project-form'){const r=await post('/api/projects',{path:d.get('path'),name:d.get('name')||undefined}); projectView='active'; localStorage.setItem('relay_project_view',projectView); projectId=r.id; localStorage.setItem('relay_project',projectId); f.reset(); await refresh(); document.querySelector('#agent-form select').focus(); toast('Project ready. Choose your desktop agents.');}
+        else if(f.id==='agent-form'){
+          const client=d.get('client');
+          const r=await post('/api/agents',{project_id:projectId,name:d.get('name').trim()||clients[client],client},f);
+          if(client==='custom'||client==='opencode') toast(r.setup.join('\n'));
+          else toast(projectAgents().filter(a=>a.enabled).length<2?'Agent added. Add one more desktop app.':'Agents ready. Write your shared brief.');
+        }
+        else if(f.id==='conversation-form'){const r=await post('/api/conversations',{project_id:projectId,topic:d.get('topic'),context:d.get('context'),agent_ids:d.getAll('agent'),max_messages:Number(d.get('max_messages'))}); conversationId=r.id; localStorage.setItem('relay_conversation',conversationId); await refresh(); document.getElementById('launch').focus(); toast('Brief saved. Open the selected chats below.');}
+        else if(f.classList.contains('pause-form')){const reset=d.get('resume_at'); await post('/api/participants/pause',{conversation_id:conversationId,agent_id:f.dataset.agent,reason:d.get('reason'),summary:d.get('summary'),resume_at:reset?new Date(reset).toISOString():null}); toast('Agent paused. The conversation remains open.');}
+      } catch(err) { toast(err.message); }
+    });
+    document.addEventListener('change',e=>{
+      if(e.target.matches('#conversation-form [name=agent]')) updateParticipants();
+      if(e.target.matches('#agent-form select')) document.querySelector('#agent-form [name=name]').placeholder=clients[e.target.value];
+    });
+    document.addEventListener('input', e=>{ if(e.target.form) e.target.dataset.edited='true'; });
+    refresh(); setInterval(()=>refresh(true),8000);
+  </script>
+</body>
+</html>

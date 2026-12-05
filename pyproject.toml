@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-relay-local"
+version = "0.1.0"
+description = "A local mailbox for coding agents in the same project"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.12,<2"]
+license = "MIT"
+
+[project.scripts]
+agent-relay = "agent_relay.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agent_relay*"]
+
+[tool.setuptools.package-data]
+agent_relay = ["static/*", "skills/agent-relay/SKILL.md"]

@@ -1,0 +1,22 @@
+services:
+  relay:
+    build: .
+    container_name: ${RELAY_CONTAINER_NAME:-agent-relay}
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      AGENT_RELAY_DB: /data/relay.sqlite3
+      AGENT_RELAY_BIND_HOST: 0.0.0.0
+      AGENT_RELAY_CONTAINER_NAME: ${RELAY_CONTAINER_NAME:-agent-relay}
+      AGENT_RELAY_HOST_PROJECT_ROOT: ${RELAY_PROJECTS_DIR:-.}
+      AGENT_RELAY_CONTAINER_PROJECT_ROOT: /workspace
+    volumes:
+      - type: volume
+        source: relay_data
+        target: /data
+      - type: bind
+        source: ${RELAY_PROJECTS_DIR:-.}
+        target: /workspace
+
+volumes:
+  relay_data:
