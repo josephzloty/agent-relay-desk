@@ -70,7 +70,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS conversations (
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
                     topic TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
-                    max_messages INTEGER NOT NULL DEFAULT 20 CHECK(max_messages > 0),
+                    max_messages INTEGER CHECK(max_messages IS NULL OR max_messages > 0),
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS participants (
@@ -144,6 +144,32 @@ class Store:
                 for name, definition in columns.items():
                     if name not in existing:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+            db.commit()
+            convo_sql = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='conversations'"
+            ).fetchone()[0]
+            convo_cols = {row["name"]: row for row in db.execute("PRAGMA table_info(conversations)")}
+            if convo_cols["max_messages"]["notnull"] or "CHECK(max_messages > 0)" in convo_sql:
+                db.execute("PRAGMA foreign_keys = OFF")
+                try:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("""
+                        CREATE TABLE conversations_new (
+                            id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+                            topic TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
+                            max_messages INTEGER CHECK(max_messages IS NULL OR max_messages > 0),
+                            created_at TEXT NOT NULL, brief_path TEXT, context TEXT
+                        )
+                    """)
+                    db.execute("""
+                        INSERT INTO conversations_new (id, project_id, topic, state, max_messages, created_at, brief_path, context)
+                        SELECT id, project_id, topic, state, max_messages, created_at, brief_path, context FROM conversations
+                    """)
+                    db.execute("DROP TABLE conversations")
+                    db.execute("ALTER TABLE conversations_new RENAME TO conversations")
+                    db.commit()
+                finally:
+                    db.execute("PRAGMA foreign_keys = ON")
 
     def add_project(self, project_id: str, name: str, path: str):
         if not name.strip():
@@ -215,10 +241,10 @@ class Store:
             if not db.execute("UPDATE agents SET enabled=? WHERE id=?", (int(enabled), agent_id)).rowcount:
                 raise RelayError("Unknown agent")
 
-    def create_conversation(self, project_id: str, topic: str, agent_ids: list[str], max_messages: int = 20,
+    def create_conversation(self, project_id: str, topic: str, agent_ids: list[str], max_messages: int | None = None,
                             context: str | None = None) -> dict:
-        if not topic.strip() or max_messages < 1 or len(set(agent_ids)) < 2:
-            raise RelayError("A conversation needs a topic, two agents, and a positive message limit")
+        if not topic.strip() or len(set(agent_ids)) < 2 or (max_messages is not None and max_messages < 1):
+            raise RelayError("A conversation needs a topic, two agents, and a positive or unlimited message limit")
         conversation_id = uuid.uuid4().hex
         if context is not None and (not isinstance(context, str) or not context.strip()):
             raise RelayError("Describe what the agents should discuss in the conversation brief.")
@@ -252,12 +278,26 @@ class Store:
                 members = "\n".join(f"- {row['name']} ({row['client']})" for row in rows)
                 with brief.open("x", encoding="utf-8") as output:
                     cleanup.callback(brief.unlink, missing_ok=True)
+                    limit_label = str(max_messages) if max_messages is not None else "Unlimited"
                     output.write(f"# {topic.strip()}\n\n{context or ''}\n\n## Participants\n\n{members}\n\n"
-                                 f"Conversation ID: `{conversation_id}`\n\nMessage limit: {max_messages}\n")
+                                 f"Conversation ID: `{conversation_id}`\n\nMessage limit: {limit_label}\n")
             db.commit()
             cleanup.pop_all()
         return {"id": conversation_id, "project_id": project_id, "topic": topic.strip(),
                 "max_messages": max_messages, "context": context, "brief_path": brief_path}
+
+    def set_conversation_limit(self, conversation_id: str, max_messages: int | None = None) -> dict:
+        if max_messages is not None and max_messages < 1:
+            raise RelayError("Message limit must be positive or unlimited")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if not row:
+                raise RelayError("Unknown conversation")
+            if row["state"] != "open":
+                raise RelayError("Conversation is closed")
+            db.execute("UPDATE conversations SET max_messages=? WHERE id=?", (max_messages, conversation_id))
+        return {"id": conversation_id, "max_messages": max_messages}
 
     def close_conversation(self, conversation_id: str):
         with self.connect() as db:
@@ -412,7 +452,10 @@ class Store:
                 ).fetchone()
                 if existing:
                     return {"message_id": existing[0], "duplicate": True}
-            if db.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=? AND kind='message'", (conversation_id,)).fetchone()[0] >= conversation["max_messages"]:
+            if (
+                conversation["max_messages"] is not None
+                and db.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=? AND kind='message'", (conversation_id,)).fetchone()[0] >= conversation["max_messages"]
+            ):
                 raise RelayError("Conversation message limit reached")
             members = {row[0] for row in db.execute(
                 "SELECT agent_id FROM participants WHERE conversation_id=?", (conversation_id,)
@@ -675,7 +718,7 @@ class Store:
             )]
             messages = [dict(row) for row in db.execute(
                 "SELECT m.*,a.name AS sender_name FROM messages m JOIN agents a ON a.id=m.sender_agent_id "
-                "ORDER BY m.id DESC LIMIT 200"
+                "ORDER BY m.id DESC"
             )]
             handoffs = [dict(row) for row in db.execute(
                 "SELECT h.*,a.name AS agent_name FROM handoffs h JOIN agents a ON a.id=h.agent_id "

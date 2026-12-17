@@ -169,9 +169,15 @@ def serve_ui(store: Store | None = None, port: int = 8765):
                         raise RelayError("Unknown agent")
                     result = {"setup": install_agent(store, dict(agent))}
                 elif path == "/api/conversations":
+                    raw_limit = data.get("max_messages")
+                    max_messages = int(raw_limit) if raw_limit not in (None, "") else None
                     result = store.create_conversation(data["project_id"], data["topic"],
-                                                       data["agent_ids"], int(data.get("max_messages", 20)),
+                                                       data["agent_ids"], max_messages,
                                                        context=data.get("context"))
+                elif path == "/api/conversations/limit":
+                    raw_limit = data.get("max_messages")
+                    max_messages = int(raw_limit) if raw_limit not in (None, "") else None
+                    result = store.set_conversation_limit(data["conversation_id"], max_messages)
                 elif path == "/api/conversations/close":
                     store.close_conversation(data["conversation_id"])
                     result = {"closed": True}

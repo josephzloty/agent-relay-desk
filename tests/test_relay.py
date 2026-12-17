@@ -225,6 +225,75 @@ class RelayStorageTests(unittest.TestCase):
         new = self.store.create_conversation(self.project["id"], "New", [a["id"] for a in self.agents[:2]])
         self.assertEqual(new["topic"], "New")
 
+    def test_unlimited_messages_and_removing_limit(self):
+        ids = [a["id"] for a in self.agents[:2]]
+        unlimited = self.store.create_conversation(self.project["id"], "Long run", ids, context="Keep going")
+        self.assertIsNone(unlimited["max_messages"])
+        brief_text = (Path(self.project["path"]) / unlimited["brief_path"]).read_text(encoding="utf-8")
+        self.assertIn("Message limit: Unlimited", brief_text)
+        sessions = [self.store.join(self.project["id"], unlimited["id"], aid)["session_id"] for aid in ids]
+        for i in range(210):
+            self.store.send(self.project["id"], unlimited["id"], ids[i % 2], sessions[i % 2], f"turn {i}")
+        snap = self.store.snapshot()
+        convo = next(c for c in snap["conversations"] if c["id"] == unlimited["id"])
+        self.assertEqual(convo["message_count"], 210)
+        self.assertEqual(sum(1 for m in snap["messages"] if m["conversation_id"] == unlimited["id"]), 210)
+
+        capped = self.store.create_conversation(self.project["id"], "Capped", ids, max_messages=1)
+        capped_sessions = [self.store.join(self.project["id"], capped["id"], aid)["session_id"] for aid in ids]
+        self.store.send(self.project["id"], capped["id"], ids[0], capped_sessions[0], "one")
+        with self.assertRaisesRegex(RelayError, "limit reached"):
+            self.store.send(self.project["id"], capped["id"], ids[1], capped_sessions[1], "two")
+        self.store.set_conversation_limit(capped["id"], None)
+        second = self.store.send(self.project["id"], capped["id"], ids[1], capped_sessions[1], "two")
+        self.assertGreater(second["message_id"], 0)
+
+    def test_existing_database_migrates_conversations_for_unlimited_messages(self):
+        import sqlite3
+        legacy_path = self.root / "legacy.sqlite3"
+        db = sqlite3.connect(legacy_path)
+        try:
+            db.executescript("""
+                CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE TABLE agents (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+                    name TEXT NOT NULL, client TEXT NOT NULL, context_limit INTEGER NOT NULL DEFAULT 500000,
+                    warn_percent INTEGER NOT NULL DEFAULT 20, created_at TEXT NOT NULL);
+                CREATE TABLE conversations (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+                    topic TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
+                    max_messages INTEGER NOT NULL DEFAULT 20 CHECK(max_messages > 0),
+                    created_at TEXT NOT NULL);
+                CREATE TABLE participants (conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                    agent_id TEXT NOT NULL REFERENCES agents(id), PRIMARY KEY(conversation_id, agent_id));
+                CREATE TABLE sessions (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'active', started_at TEXT NOT NULL, last_seen TEXT NOT NULL,
+                    used_tokens INTEGER, remaining_tokens INTEGER, usage_source TEXT, handoff_summary TEXT,
+                    FOREIGN KEY(conversation_id, agent_id) REFERENCES participants(conversation_id, agent_id));
+                CREATE TABLE session_actors (session_id TEXT NOT NULL REFERENCES sessions(id), actor_name TEXT NOT NULL,
+                    context_limit INTEGER NOT NULL, used_tokens INTEGER, remaining_tokens INTEGER,
+                    usage_source TEXT, last_seen TEXT NOT NULL, PRIMARY KEY(session_id, actor_name));
+                CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                    sender_agent_id TEXT NOT NULL REFERENCES agents(id), kind TEXT NOT NULL DEFAULT 'message',
+                    body TEXT NOT NULL, reply_to INTEGER REFERENCES messages(id), idempotency_key TEXT, created_at TEXT NOT NULL);
+                CREATE TABLE deliveries (message_id INTEGER NOT NULL REFERENCES messages(id),
+                    recipient_agent_id TEXT NOT NULL REFERENCES agents(id), ack_at TEXT, PRIMARY KEY(message_id, recipient_agent_id));
+                CREATE TABLE handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                    agent_id TEXT NOT NULL REFERENCES agents(id), session_id TEXT NOT NULL REFERENCES sessions(id),
+                    summary TEXT NOT NULL, decision TEXT, created_at TEXT NOT NULL, decided_at TEXT);
+                INSERT INTO projects VALUES ('p1', 'Proj', 'E:/tmp', '2026-01-01T00:00:00+00:00');
+                INSERT INTO agents VALUES ('a1', 'p1', 'Codex', 'codex', 500000, 20, '2026-01-01T00:00:00+00:00');
+                INSERT INTO agents VALUES ('a2', 'p1', 'Claude', 'claude', 500000, 20, '2026-01-01T00:00:00+00:00');
+                INSERT INTO conversations VALUES ('c1', 'p1', 'Old chat', 'open', 20, '2026-01-01T00:00:00+00:00');
+                INSERT INTO participants VALUES ('c1', 'a1'), ('c1', 'a2');
+            """)
+        finally:
+            db.close()
+        migrated = Store(legacy_path)
+        self.assertEqual(migrated.snapshot()["conversations"][0]["max_messages"], 20)
+        migrated.set_conversation_limit("c1", None)
+        self.assertIsNone(migrated.snapshot()["conversations"][0]["max_messages"])
+        created = migrated.create_conversation("p1", "Unlimited new", ["a1", "a2"])
+        self.assertIsNone(created["max_messages"])
+
 
 class RelayContainerPathTests(unittest.TestCase):
     @patch("agent_relay.desktop_picker.run_picker")
@@ -381,6 +450,12 @@ class RelayUiTests(unittest.TestCase):
             self.assertIn(b"Agent Relay", page)
             self.assertIn(b"Joseph M", page)
             self.assertIn(b"https://www.linkedin.com/in/joseph-madanu", page)
+            self.assertIn(b"overflow-anchor:none", page)
+            self.assertIn(b"renderThread", page)
+            self.assertIn(b'placeholder="Unlimited"', page)
+            self.assertIn(b"jump-latest", page)
+            self.assertIn(b"data-reply-target", page)
+            self.assertIn(b"data-refresh-now", page)
             state = json.loads(get("/api/state"))
             token = state["csrf_token"]
 
@@ -401,10 +476,15 @@ class RelayUiTests(unittest.TestCase):
             post("/api/agent-settings", {"agent_id": codex["id"], "context_limit": 600_000, "warn_percent": 15})
             conversation = post("/api/conversations", {"project_id": project["id"], "topic": "UI smoke",
                                                        "agent_ids": [codex["id"], claude["id"]]})
+            self.assertIsNone(conversation["max_messages"])
+            capped = post("/api/conversations", {"project_id": project["id"], "topic": "Capped UI",
+                                                 "agent_ids": [codex["id"], claude["id"]], "max_messages": 5})
+            self.assertEqual(capped["max_messages"], 5)
+            post("/api/conversations/limit", {"conversation_id": capped["id"], "max_messages": None})
             state = json.loads(get("/api/state"))
             self.assertEqual(len(state["projects"]), 1)
             self.assertEqual(len(state["agents"]), 2)
-            self.assertEqual(state["conversations"][0]["id"], conversation["id"])
+            self.assertEqual(next(c for c in state["conversations"] if c["id"] == capped["id"])["max_messages"], None)
             self.assertEqual(next(a for a in state["agents"] if a["id"] == codex["id"])["context_limit"], 600_000)
             live = Store(root / "relay.sqlite3")
             live.join(project["id"], conversation["id"], claude["id"])
