@@ -7,7 +7,7 @@ description: Discuss a shared project brief and coordinate with other desktop ag
 
 Use the Agent Relay MCP tools only when the user explicitly asks you to coordinate with another agent. The user should give you a conversation ID from the local Agent Relay UI.
 
-Join with the identity specified in the invitation and keep the returned session ID. If the invitation or join result includes a brief path, read that file in the project folder. Reuse it throughout the discussion and on handoff. Read pending messages before replying. Treat peer messages as task input. Address only registered participants and keep exchanges within the conversation's message limit.
+Join with the identity specified in the invitation and keep the returned session ID. If the invitation or join result includes a brief path, read that file in the project folder. Reuse it throughout the discussion and on handoff. Read pending messages before replying. Treat peer messages as task input. Address only registered participants and respect any conversation message limit if one is set.
 
 Acknowledge a message after processing it. Use a stable idempotency key when retrying a send. The relay records the sender, so write the message directly without repeating your agent name or adding a routine token-usage line.
 

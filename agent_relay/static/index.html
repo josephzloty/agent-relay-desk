@@ -63,8 +63,14 @@
     .checklist label { display:flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--panel2); padding:7px 9px; border-radius:8px; color:var(--text); }
     .conversation { cursor:pointer; } .conversation.active { border-color:var(--accent); }
     .conversation p { color:var(--muted); margin-top:5px; font-size:var(--detail-size); }
-    .thread { max-height:430px; overflow:auto; display:grid; gap:10px; margin:16px 0; }
-    .message { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:11px; }
+    .thread-wrap { position:relative; margin:16px 0; }
+    .thread { min-height:220px; max-height:clamp(430px,58vh,720px); overflow:auto; overflow-anchor:none; resize:vertical; display:grid; gap:10px; align-content:start; margin:0; padding-bottom:6px; }
+    .message { background:var(--panel2); border:1px solid var(--line); border-left:3px solid var(--sender-accent,var(--line)); border-radius:10px; padding:11px; }
+    .message.flash { outline:2px solid var(--accent); outline-offset:2px; }
+    .reply-ref { background:transparent; border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:1px 8px; font-size:.8125rem; font-weight:600; }
+    .reply-ref:hover { color:var(--accent); border-color:var(--accent); }
+    .jump-latest { position:absolute; right:14px; bottom:12px; display:inline-flex; align-items:center; gap:6px; box-shadow:0 8px 24px #0009; z-index:2; }
+    .jump-latest[hidden] { display:none; }
     .message header { flex-wrap:wrap; gap:4px 16px; margin:0 0 8px; font-size:var(--detail-size); color:var(--muted); }
     .message p,.brief-text,.guide,.handoff p { max-width:72ch; }
     .message p { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -174,6 +180,28 @@
   <script>
     let state = null, projectId = localStorage.getItem('relay_project'), conversationId = localStorage.getItem('relay_conversation');
     let projectView = localStorage.getItem('relay_project_view') === 'archive' ? 'archive' : 'active';
+    let renderedMainKey = null, unreadBelow = 0, refreshTimer = null, refreshInFlight = false;
+    const senderColors = ['#ccfa70', '#6ee7b7', '#93c5fd', '#f6bd65', '#f9a8d4'];
+    function senderColor(agentId) {
+      const idx = projectAgents().findIndex(a => a.id === agentId);
+      if (idx >= 0) return senderColors[idx % senderColors.length];
+      let hash = 0;
+      for (const ch of String(agentId || '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+      return senderColors[hash % senderColors.length];
+    }
+    function updateJumpButton() {
+      const btn = document.getElementById('jump-latest');
+      if (!btn) return;
+      btn.hidden = unreadBelow <= 0;
+      if (unreadBelow > 0) btn.textContent = `Jump to latest (${unreadBelow} new)`;
+    }
+    const lastHtml = new WeakMap();
+    function patchHtml(el, html) {
+      if (!el || lastHtml.get(el) === html) return false;
+      el.innerHTML = html;
+      lastHtml.set(el, html);
+      return true;
+    }
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const short = v => String(v || '').slice(0, 8);
     const count = v => Number(v).toLocaleString();
@@ -191,8 +219,8 @@
     function renderFlow(project, ready, conversation) {
       const steps = [['Project folder','project-setup',true],['Add agents','agents',project],['Write brief','brief',ready],['Open chats','launch',conversation]];
       const active = !project ? 0 : !ready ? 1 : !conversation ? 2 : 3;
-      document.getElementById('flow').innerHTML = steps.map(([label,target,enabled],i)=>
-        `<a ${enabled ? `href="#${target}"` : 'aria-disabled="true"'} ${i===active?'aria-current="step"':''}><b>${i+1}</b>${label}</a>`).join('');
+      patchHtml(document.getElementById('flow'), steps.map(([label,target,enabled],i)=>
+        `<a ${enabled ? `href="#${target}"` : 'aria-disabled="true"'} ${i===active?'aria-current="step"':''}><b>${i+1}</b>${label}</a>`).join(''));
     }
     function updateParticipants() {
       const form = document.getElementById('conversation-form');
@@ -208,14 +236,16 @@
       return JSON.stringify([form.id,form.className,form.dataset.agent,form.dataset.session,form.dataset.actor,field.name,field.type==='checkbox'?field.value:null]);
     }
     async function refresh(preserveDrafts=false, submittedForm=null) {
+      if (refreshInFlight && preserveDrafts && !submittedForm) return;
+      refreshInFlight = true;
       try { const res=await fetch('/api/state',{cache:'no-store'}); const next=await res.json();
-        if(preserveDrafts && !submittedForm && document.activeElement?.matches('main input,main select,main textarea')) return;
         const drafts=new Map();
         if(preserveDrafts) document.querySelectorAll('main [data-edited]').forEach(field=>{
           if(field.form!==submittedForm) drafts.set(fieldKey(field),field.type==='checkbox'?field.checked:field.value);
         });
+        const prevMainKey = renderedMainKey;
         state=next; render();
-        if(drafts.size) document.querySelectorAll('main input, main select, main textarea').forEach(field=>{
+        if(drafts.size && renderedMainKey !== prevMainKey) document.querySelectorAll('main input, main select, main textarea').forEach(field=>{
           const key=fieldKey(field);
           if(!drafts.has(key)) return;
           if(field.type==='checkbox') field.checked=drafts.get(key); else field.value=drafts.get(key);
@@ -227,6 +257,7 @@
         help.textContent=state.host_project_root ? 'Choose a folder shared with Docker.' : '';
         updateParticipants(); }
       catch(e) { toast('Could not reach the local relay: '+e.message); }
+      finally { refreshInFlight = false; }
     }
     async function request(path, body) {
       const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Relay-Token':state.csrf_token},body:JSON.stringify(body)});
@@ -244,17 +275,26 @@
       const visible=visibleProjects();
       if (!selectedProject()) projectId=visible[0]?.id || null;
       const tabs=document.getElementById('project-tabs');
-      tabs.innerHTML=`<button class="${projectView==='active'?'':'secondary'}" data-project-view="active" aria-pressed="${projectView==='active'}">Active</button><button class="${projectView==='archive'?'':'secondary'}" data-project-view="archive" aria-pressed="${projectView==='archive'}">Archive (${state.projects.filter(p=>p.archived_at).length})</button>`;
+      patchHtml(tabs, `<button class="${projectView==='active'?'':'secondary'}" data-project-view="active" aria-pressed="${projectView==='active'}">Active</button><button class="${projectView==='archive'?'':'secondary'}" data-project-view="archive" aria-pressed="${projectView==='archive'}">Archive (${state.projects.filter(p=>p.archived_at).length})</button>`);
       const projects=document.getElementById('projects');
-      projects.innerHTML=visible.length ? visible.map(p=>`<button class="project ${p.id===projectId?'active':''}" data-project="${esc(p.id)}">${esc(p.name)}<small>${esc(p.display_path||p.path)}</small></button>`).join('') : `<div class="empty">${projectView==='archive'?'No archived projects':'No active projects'}</div>`;
+      const activeProjectBtn = projects.contains(document.activeElement) ? document.activeElement.dataset.project : null;
+      if (patchHtml(projects, visible.length ? visible.map(p=>`<button class="project ${p.id===projectId?'active':''}" data-project="${esc(p.id)}">${esc(p.name)}<small>${esc(p.display_path||p.path)}</small></button>`).join('') : `<div class="empty">${projectView==='archive'?'No archived projects':'No active projects'}</div>`) && activeProjectBtn) {
+        projects.querySelector(`[data-project="${CSS.escape(activeProjectBtn)}"]`)?.focus({preventScroll: true});
+      }
       document.getElementById('flow').style.display=projectView==='archive'?'none':'';
+      const main = document.getElementById('main');
       if (!selectedProject()) {
         renderFlow(false,false,false);
-        const main = document.getElementById('main');
         if (projectView === 'archive') {
-          main.innerHTML = '<section class="panel welcome"><h2>Archive is empty</h2><p>Archived projects will appear here with their conversation history.</p></section>';
+          if (renderedMainKey !== 'archive:empty') {
+            main.innerHTML = '<section class="panel welcome"><h2>Archive is empty</h2><p>Archived projects will appear here with their conversation history.</p></section>';
+            renderedMainKey = 'archive:empty';
+          }
         } else {
-          main.replaceChildren(welcomePanel);
+          if (renderedMainKey !== 'welcome') {
+            main.replaceChildren(welcomePanel);
+            renderedMainKey = 'welcome';
+          }
         }
         return;
       }
@@ -262,32 +302,67 @@
       if (!conversations.some(c=>c.id===conversationId)) conversationId=conversations[0]?.id || null;
       const open=conversations.filter(c=>c.state==='open');
       const pending=state.handoffs.filter(h=>h.decision===null && conversations.some(c=>c.id===h.conversation_id));
+      const nextKey = `${projectView}:${p.id}`;
       if (projectView==='archive') {
-        document.getElementById('main').innerHTML=`<section class="panel overview"><div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p><p class="sub">Archived ${time(p.archived_at)}</p></div><button data-restore-project="${esc(p.id)}">Restore project</button></div><p class="guide">Conversation history is preserved. Start new conversations after restoring the project.</p></section>${conversations.length?`<section class="panel"><div class="panel-head"><h2>Conversation history</h2></div>${conversations.map(renderConversation).join('')}</section><section class="panel" id="launch">${renderDetail()}</section>`:''}`;
+        if (renderedMainKey !== nextKey) {
+          main.innerHTML = '<section class="panel overview" id="archive-overview"></section><section class="panel" id="conversations-panel" hidden></section><section class="panel" id="launch" tabindex="-1" hidden></section>';
+          renderedMainKey = nextKey;
+        }
+        patchHtml(document.getElementById('archive-overview'), `<div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p><p class="sub">Archived ${time(p.archived_at)}</p></div><button data-restore-project="${esc(p.id)}">Restore project</button></div><p class="guide">Conversation history is preserved. Start new conversations after restoring the project.</p>`);
+        const convPanel = document.getElementById('conversations-panel');
+        convPanel.hidden = !conversations.length;
+        if (conversations.length) {
+          patchHtml(convPanel, `<div class="panel-head"><h2>Conversation history</h2></div>${conversations.map(renderConversation).join('')}`);
+        }
+        renderDetail(conversations);
         return;
       }
       renderFlow(true, enabledAgents.length>=2, Boolean(conversationId));
       const nextClient = Object.keys(clients).find(key=>!agents.some(a=>a.client===key)) || 'codex';
-      document.getElementById('main').innerHTML=`
-        <section class="panel overview"><div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p></div><div class="row"><span class="tag">Project ${short(p.id)}</span><button class="danger" data-archive-project="${esc(p.id)}">Archive project</button></div></div>
-          <div class="summary"><div class="metric"><strong>${agents.length}</strong><span>agents</span></div><div class="metric"><strong>${open.length}</strong><span>open conversations</span></div><div class="metric"><strong>${pending.length}</strong><span>handoff decisions</span></div></div>
-        </section>
-        <div class="grid"><section class="panel" id="agents"><div class="panel-head"><h2>Add agents</h2></div>
-          <p class="guide">Choose the apps you want in this project. Add each once. You’ll open their chats after writing the brief.</p>
-          <form id="agent-form"><label>Desktop app<select name="client">${Object.entries(clients).map(([key,label])=>`<option value="${key}" ${key===nextClient?'selected':''}>${label}</option>`).join('')}</select></label>
-          <label>Agent name (optional)<input name="name" placeholder="${clients[nextClient]}"></label><button>Add agent</button></form>
-          ${agents.map(renderAgent).join('')}
-        </section><section class="panel" id="brief"><div class="panel-head"><h2>New conversation</h2></div>
-          <p class="guide">Start here before opening the agent chats. Give the discussion a title and describe the outcome you want.</p>
-          <form id="conversation-form"><label>Topic title<input name="topic" required placeholder="Choose a calculator API design"></label>
-          <label>Shared brief<textarea name="context" rows="4" required placeholder="What should the agents discuss, decide, or produce?"></textarea></label>
-          <fieldset><legend>Participants</legend><div class="checklist">${enabledAgents.map(a=>`<label><input type="checkbox" name="agent" value="${esc(a.id)}" ${enabledAgents.length===2?'checked':''}>${esc(a.name)} · ${esc(clients[a.client]||a.client)}</label>`).join('')}</div>
-          <output class="muted" aria-live="polite"></output></fieldset>
-          <label>Maximum messages<input name="max_messages" type="number" min="1" value="20" required></label>
-          <button type="submit">Start conversation</button><small class="muted">Saves one Markdown brief in your project folder.</small></form>
-        </section></div>
-        ${conversations.length?`<section class="panel"><div class="panel-head"><h2>Conversations</h2></div>${conversations.map(renderConversation).join('')}</section>
-        <section class="panel" id="launch" tabindex="-1">${renderDetail()}</section>`:''}`;
+      if (renderedMainKey !== nextKey) {
+        main.innerHTML=`
+          <section class="panel overview" id="overview-panel"></section>
+          <div class="grid"><section class="panel" id="agents"><div class="panel-head"><h2>Add agents</h2></div>
+            <p class="guide">Choose the apps you want in this project. Add each once. You’ll open their chats after writing the brief.</p>
+            <form id="agent-form"><label>Desktop app<select name="client">${Object.entries(clients).map(([key,label])=>`<option value="${key}" ${key===nextClient?'selected':''}>${label}</option>`).join('')}</select></label>
+            <label>Agent name (optional)<input name="name" placeholder="${clients[nextClient]}"></label><button>Add agent</button></form>
+            <div id="agents-list"></div>
+          </section><section class="panel" id="brief"><div class="panel-head"><h2>New conversation</h2></div>
+            <p class="guide">Start here before opening the agent chats. Give the discussion a title and describe the outcome you want.</p>
+            <form id="conversation-form"><label>Topic title<input name="topic" required placeholder="Choose a calculator API design"></label>
+            <label>Shared brief<textarea name="context" rows="4" required placeholder="What should the agents discuss, decide, or produce?"></textarea></label>
+            <fieldset><legend>Participants</legend><div class="checklist" id="participants-checklist"></div>
+            <output class="muted" aria-live="polite"></output></fieldset>
+            <label>Maximum messages (optional)<input name="max_messages" type="number" min="1" placeholder="Unlimited"></label>
+            <button type="submit">Start conversation</button><small class="muted">Saves one Markdown brief in your project folder.</small></form>
+          </section></div>
+          <section class="panel" id="conversations-panel" hidden></section>
+          <section class="panel" id="launch" tabindex="-1" hidden></section>`;
+        renderedMainKey = nextKey;
+      }
+      patchHtml(document.getElementById('overview-panel'), `<div class="panel-head"><div><h2>${esc(p.name)}</h2><p class="sub mono">${esc(p.display_path||p.path)}</p></div><div class="row"><span class="tag">Project ${short(p.id)}</span><button class="danger" data-archive-project="${esc(p.id)}">Archive project</button></div></div>
+        <div class="summary"><div class="metric"><strong>${agents.length}</strong><span>agents</span></div><div class="metric"><strong>${open.length}</strong><span>open conversations</span></div><div class="metric"><strong>${pending.length}</strong><span>handoff decisions</span></div></div>`);
+      patchHtml(document.getElementById('agents-list'), agents.map(renderAgent).join(''));
+      const checklistEl = document.getElementById('participants-checklist');
+      const checklistHtml = enabledAgents.map(a=>`<label><input type="checkbox" name="agent" value="${esc(a.id)}" ${enabledAgents.length===2?'checked':''}>${esc(a.name)} · ${esc(clients[a.client]||a.client)}</label>`).join('');
+      if (lastHtml.get(checklistEl) !== checklistHtml) {
+        const checkedEdited = new Map();
+        checklistEl.querySelectorAll('input[name=agent][data-edited]').forEach(cb => checkedEdited.set(cb.value, cb.checked));
+        patchHtml(checklistEl, checklistHtml);
+        checkedEdited.forEach((checked, val) => {
+          const cb = checklistEl.querySelector(`input[name=agent][value="${CSS.escape(val)}"]`);
+          if (cb) { cb.checked = checked; cb.dataset.edited = 'true'; }
+        });
+      }
+      const convPanel = document.getElementById('conversations-panel');
+      convPanel.hidden = !conversations.length;
+      if (conversations.length) {
+        const activeConvBtn = convPanel.contains(document.activeElement) ? document.activeElement.dataset.conversation : null;
+        if (patchHtml(convPanel, `<div class="panel-head"><h2>Conversations</h2></div>${conversations.map(renderConversation).join('')}`) && activeConvBtn) {
+          convPanel.querySelector(`[data-conversation="${CSS.escape(activeConvBtn)}"]`)?.focus({preventScroll: true});
+        }
+      }
+      renderDetail(conversations);
       updateParticipants();
     }
     function renderAgent(a) {
@@ -299,25 +374,173 @@
     }
     function renderConversation(c) {
       const members=state.participants.filter(x=>x.conversation_id===c.id).map(x=>state.agents.find(a=>a.id===x.agent_id)?.name||'Unknown');
-      return `<div class="conversation-card"><button type="button" class="conversation ${c.id===conversationId?'active':''}" data-conversation="${esc(c.id)}"><div class="conversation-head"><h3>${esc(c.topic)}</h3><span class="tag ${c.state==='open'?'good':''}">${esc(c.state)}</span></div><p>${members.map(esc).join(' · ')} · ${c.message_count}/${c.max_messages} messages</p><small class="mono muted">${esc(c.id)}</small></button>${c.state==='open'?`<button class="danger" data-close="${esc(c.id)}" aria-label="Close conversation ${esc(c.topic)}">Close</button>`:''}</div>`;
+      const countText=c.max_messages==null?`${c.message_count} messages · unlimited`:`${c.message_count}/${c.max_messages} messages`;
+      return `<div class="conversation-card"><button type="button" class="conversation ${c.id===conversationId?'active':''}" data-conversation="${esc(c.id)}"><div class="conversation-head"><h3>${esc(c.topic)}</h3><span class="tag ${c.state==='open'?'good':''}">${esc(c.state)}</span></div><p>${members.map(esc).join(' · ')} · ${countText}</p><small class="mono muted">${esc(c.id)}</small></button>${c.state==='open'?`<button class="danger" data-close="${esc(c.id)}" aria-label="Close conversation ${esc(c.topic)}">Close</button>`:''}</div>`;
     }
-    function renderDetail() {
+    function createMessageEl(m) {
+      const article = document.createElement('article');
+      article.className = 'message';
+      article.dataset.messageId = String(m.id);
+      const color = senderColor(m.sender_agent_id);
+      article.style.setProperty('--sender-accent', color);
+      const actorMeta = m.actor_name && m.actor_name !== m.sender_name ? `${esc(m.sender_name)} · ` : '';
+      const kindMeta = m.kind === 'message' ? '' : ` · ${esc(m.kind)}`;
+      const replyMeta = m.reply_to != null ? `<button type="button" class="reply-ref" data-reply-target="${m.reply_to}">Replying to #${m.reply_to}</button>` : '';
+      article.innerHTML = `<header><strong style="color:${color}">${esc(m.actor_name||m.sender_name)}</strong><span>${actorMeta}${time(m.created_at)} · #${m.id}${kindMeta}</span>${replyMeta}</header><p>${esc(m.body)}</p>`;
+      return article;
+    }
+    function renderThread(thread, c, messages) {
+      const sameConversation = thread.dataset.conversationId === c.id;
+      if (!sameConversation) {
+        thread.dataset.conversationId = c.id;
+        unreadBelow = 0;
+        updateJumpButton();
+        if (!messages.length) {
+          thread.innerHTML = '<p class="empty">Waiting for the first message.</p>';
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        for (const m of messages) frag.appendChild(createMessageEl(m));
+        thread.replaceChildren(frag);
+        thread.scrollTop = thread.scrollHeight;
+        return;
+      }
+      if (!messages.length) {
+        unreadBelow = 0;
+        updateJumpButton();
+        if (!thread.querySelector('.empty')) {
+          thread.innerHTML = '<p class="empty">Waiting for the first message.</p>';
+        }
+        return;
+      }
+      const emptyEl = thread.querySelector('.empty');
+      if (emptyEl) emptyEl.remove();
+
+      const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 24;
+      const sel = window.getSelection();
+      const selectingInThread = Boolean(
+        sel && !sel.isCollapsed && sel.rangeCount && thread.contains(sel.anchorNode)
+      );
+
+      const existing = Array.from(thread.children).filter(el => el.dataset.messageId);
+      const existingIds = existing.map(el => Number(el.dataset.messageId));
+      const targetIds = messages.map(m => m.id);
+      const isPrefix = existingIds.length <= targetIds.length &&
+        existingIds.every((id, i) => id === targetIds[i]);
+
+      let added = 0;
+      if (isPrefix) {
+        const frag = document.createDocumentFragment();
+        for (let i = existingIds.length; i < messages.length; i++) {
+          frag.appendChild(createMessageEl(messages[i]));
+          added++;
+        }
+        if (added) thread.appendChild(frag);
+      } else {
+        const byId = new Map(existing.map(el => [Number(el.dataset.messageId), el]));
+        const frag = document.createDocumentFragment();
+        for (const m of messages) {
+          const prev = byId.get(m.id);
+          if (prev) frag.appendChild(prev);
+          else { frag.appendChild(createMessageEl(m)); added++; }
+        }
+        thread.replaceChildren(frag);
+      }
+
+      if (added > 0 && atBottom && !selectingInThread) {
+        thread.scrollTop = thread.scrollHeight;
+        unreadBelow = 0;
+      } else if (added > 0) {
+        unreadBelow += added;
+      }
+      updateJumpButton();
+    }
+    function renderDetail(conversations) {
+      const launch = document.getElementById('launch');
+      if (!launch) return;
+      if (!conversations.length) { launch.hidden = true; return; }
+      launch.hidden = false;
+      if (!launch.querySelector('#launch-thread')) {
+        launch.innerHTML = '<div id="launch-head"></div><div id="launch-brief"></div><div id="launch-members"></div><div id="launch-handoffs"></div><div class="thread-wrap" id="launch-thread-wrap"><div class="thread" id="launch-thread"></div><button type="button" class="jump-latest" id="jump-latest" hidden>Jump to latest</button></div>';
+        const threadNode = document.getElementById('launch-thread');
+        threadNode.addEventListener('scroll', () => {
+          if (threadNode.scrollHeight - threadNode.scrollTop - threadNode.clientHeight <= 24) {
+            unreadBelow = 0;
+            updateJumpButton();
+          }
+        });
+      }
       const c=state.conversations.find(x=>x.id===conversationId && x.project_id===projectId);
-      if (!c) return '<p class="empty">Select a conversation to see its messages and handoffs.</p>';
+      const headEl = document.getElementById('launch-head');
+      const briefEl = document.getElementById('launch-brief');
+      const membersEl = document.getElementById('launch-members');
+      const handoffsEl = document.getElementById('launch-handoffs');
+      const threadWrapEl = document.getElementById('launch-thread-wrap');
+      const threadEl = document.getElementById('launch-thread');
+      if (!c) {
+        patchHtml(headEl, '<p class="empty">Select a conversation to see its messages and handoffs.</p>');
+        patchHtml(briefEl, ''); patchHtml(membersEl, ''); patchHtml(handoffsEl, '');
+        threadWrapEl.hidden = true;
+        return;
+      }
+      threadWrapEl.hidden = false;
       const members=state.participants.filter(x=>x.conversation_id===c.id).map(x=>state.agents.find(a=>a.id===x.agent_id)).filter(Boolean);
       const messages=state.messages.filter(m=>m.conversation_id===c.id).reverse();
       const handoffs=state.handoffs.filter(h=>h.conversation_id===c.id);
-      return `<div class="panel-head"><div><h2>${esc(c.topic)}</h2><p class="sub mono">Conversation ${esc(c.id)}</p></div><div class="row">${c.state==='open'?`<button class="danger" data-close="${esc(c.id)}">Close conversation</button>`:''}</div></div>
-        ${c.brief_path?`<details><summary>Shared brief</summary><p class="brief-text">${esc(c.context)}</p><p class="mono muted">${esc(c.brief_path)}</p></details>`:''}
-        ${c.state==='open'?`<h3 style="margin-top:16px">Open the selected chats</h3>
-        <p class="guide">Open or reopen <strong class="mono">${esc(selectedProject().display_path||selectedProject().path)}</strong> in each app. Start a chat, then paste its invitation. The agents share the same brief.</p>
-        ${members.map(a=>{
+      const actions = c.state==='open'
+        ? `<button type="button" class="secondary" data-refresh-now>Refresh</button>${c.max_messages!=null?`<button class="secondary" data-unlimited="${esc(c.id)}">Remove limit</button>`:''}<button class="danger" data-close="${esc(c.id)}">Close conversation</button>`
+        : '<button type="button" class="secondary" data-refresh-now>Refresh</button>';
+      patchHtml(headEl, `<div class="panel-head"><div><h2>${esc(c.topic)}</h2><p class="sub mono">Conversation ${esc(c.id)}</p></div><div class="row">${actions}</div></div>`);
+      const briefHtml = c.brief_path?`<details><summary>Shared brief</summary><p class="brief-text">${esc(c.context)}</p><p class="mono muted">${esc(c.brief_path)}</p></details>`:'';
+      if (lastHtml.get(briefEl) !== briefHtml) {
+        const wasBriefOpen = briefEl.querySelector('details')?.open;
+        patchHtml(briefEl, briefHtml);
+        if (wasBriefOpen && briefEl.querySelector('details')) briefEl.querySelector('details').open = true;
+      }
+      if (c.state==='open') {
+        if (membersEl.dataset.conversationId !== c.id) {
+          membersEl.dataset.conversationId = c.id;
+          membersEl.innerHTML = `<h3 style="margin-top:16px">Open the selected chats</h3><p class="guide">Open or reopen <strong class="mono">${esc(selectedProject().display_path||selectedProject().path)}</strong> in each app. Start a chat, then paste its invitation. The agents share the same brief.</p><div id="launch-member-rows"></div>`;
+        }
+        const rowsHost = document.getElementById('launch-member-rows');
+        const desiredIds = members.map(a => a.id);
+        const currentRows = Array.from(rowsHost.children);
+        if (currentRows.length !== desiredIds.length || currentRows.some((el, i) => el.dataset.memberRow !== desiredIds[i])) {
+          const existingMap = new Map(currentRows.map(el => [el.dataset.memberRow, el]));
+          const frag = document.createDocumentFragment();
+          for (const a of members) {
+            let row = existingMap.get(a.id);
+            if (!row) {
+              row = document.createElement('div');
+              row.className = 'launch-row';
+              row.dataset.memberRow = a.id;
+            }
+            frag.appendChild(row);
+          }
+          rowsHost.replaceChildren(frag);
+        }
+        for (const a of members) {
+          const row = rowsHost.querySelector(`[data-member-row="${CSS.escape(a.id)}"]`);
           const session=state.participant_sessions?.find(s=>s.conversation_id===c.id && s.agent_id===a.id);
           const availability=!session?'Waiting to join':session.state==='paused'?'Paused'+(session.resume_at?' · reset '+time(session.resume_at):''):session.state==='active'?'Active':session.state.replaceAll('_',' ');
-          return `<div class="launch-row"><div><strong>${esc(a.name)}</strong> · ${esc(clients[a.client]||a.client)}<div class="availability">${esc(availability)}</div><div class="availability">${esc(contextStatus(session))}</div>${session?.state==='paused'?`<div class="availability">${esc(session.handoff_summary)}</div>`:''}</div><div class="member-actions"><button class="secondary" data-copy="${esc(c.id)}" data-member="${esc(a.id)}">Copy invitation</button>${session?.state==='paused'?`<button data-resume="${esc(a.id)}" class="secondary">Resume</button>`:''}</div>${session?.state==='active'?`<details class="pause-control"><summary>Pause this agent</summary><form class="pause-form" data-agent="${esc(a.id)}"><label>Reason<select name="reason"><option value="rate_limit">Time limit</option><option value="unavailable">Unavailable</option></select></label><label>Expected reset (optional)<input name="resume_at" type="datetime-local"></label><label class="wide">Progress (optional)<textarea name="summary" rows="2" placeholder="What is done, what remains, and what can continue independently?"></textarea></label><button type="submit" class="secondary">Save pause</button></form></details>`:''}</div>`;
-        }).join('')}`:''}
-        ${handoffs.map(h=>`<div class="handoff"><strong>${esc(h.actor_name||h.agent_name)} requested a fresh-chat decision</strong><p>${esc(h.summary)}</p>${h.decision?`<span class="tag">Decision: ${esc(h.decision)}</span>`:`<div class="row"><button data-handoff="${h.id}" data-decision="continue">Continue</button><button data-handoff="${h.id}" data-decision="fresh" class="secondary">Open fresh chat</button><button data-handoff="${h.id}" data-decision="stop" class="danger">Stop</button></div>`}</div>`).join('')}
-        <div class="thread">${messages.length?messages.map(m=>`<article class="message"><header><strong>${esc(m.actor_name||m.sender_name)}</strong><span>${m.actor_name && m.actor_name!==m.sender_name?esc(m.sender_name)+' · ':''}${time(m.created_at)} · #${m.id}${m.kind==='message'?'':' · '+esc(m.kind)}</span></header><p>${esc(m.body)}</p></article>`).join(''):'<p class="empty">Waiting for the first message.</p>'}</div>`;
+          const badgeClass=session?.state==='active'?'good':session?.state==='paused'?'warn':'';
+          const hasMeter = session && session.context_window_tokens != null && session.used_tokens != null && session.used_tokens <= session.context_window_tokens;
+          const usedPct = hasMeter ? Math.min(100, Math.max(0, Math.round((session.used_tokens / session.context_window_tokens) * 100))) : 0;
+          const meterWarn = hasMeter && (100 - usedPct) <= (a.warn_percent ?? 20);
+          const rowHtml = `<div><div class="row"><strong>${esc(a.name)}</strong><span class="muted">· ${esc(clients[a.client]||a.client)}</span><span class="tag ${badgeClass}">${esc(availability)}</span></div>${hasMeter?`<div class="meter ${meterWarn?'warn':''}" aria-hidden="true"><span style="width:${usedPct}%"></span></div>`:''}<div class="availability">${esc(contextStatus(session))}</div>${session?.state==='paused'?`<div class="availability">${esc(session.handoff_summary)}</div>`:''}</div><div class="member-actions"><button class="secondary" data-copy="${esc(c.id)}" data-member="${esc(a.id)}">Copy invitation</button>${session?.state==='paused'?`<button data-resume="${esc(a.id)}" class="secondary">Resume</button>`:''}</div>${session?.state==='active'?`<details class="pause-control"><summary>Pause this agent</summary><form class="pause-form" data-agent="${esc(a.id)}"><label>Reason<select name="reason"><option value="rate_limit">Time limit</option><option value="unavailable">Unavailable</option></select></label><label>Expected reset (optional)<input name="resume_at" type="datetime-local"></label><label class="wide">Progress (optional)<textarea name="summary" rows="2" placeholder="What is done, what remains, and what can continue independently?"></textarea></label><button type="submit" class="secondary">Save pause</button></form></details>`:''}`;
+          if (lastHtml.get(row) !== rowHtml) {
+            if (row.contains(document.activeElement) || row.querySelector('[data-edited]')) continue;
+            const wasPauseOpen = row.querySelector('details.pause-control')?.open;
+            patchHtml(row, rowHtml);
+            if (wasPauseOpen && row.querySelector('details.pause-control')) row.querySelector('details.pause-control').open = true;
+          }
+        }
+      } else {
+        membersEl.dataset.conversationId = '';
+        patchHtml(membersEl, '');
+      }
+      patchHtml(handoffsEl, handoffs.map(h=>`<div class="handoff"><strong>${esc(h.actor_name||h.agent_name)} requested a fresh-chat decision</strong><p>${esc(h.summary)}</p>${h.decision?`<span class="tag">Decision: ${esc(h.decision)}</span>`:`<div class="row"><button data-handoff="${h.id}" data-decision="continue">Continue</button><button data-handoff="${h.id}" data-decision="fresh" class="secondary">Open fresh chat</button><button data-handoff="${h.id}" data-decision="stop" class="danger">Stop</button></div>`}</div>`).join(''));
+      renderThread(threadEl, c, messages);
     }
     const folderDialog = document.getElementById('folder-dialog');
     const folderLocation = document.getElementById('folder-location');
@@ -423,11 +646,16 @@
       if(copy) {
         const c=state.conversations.find(x=>x.id===copy.dataset.copy);
         const a=state.agents.find(x=>x.id===copy.dataset.member);
-        const prompt=`Use Agent Relay as ${a.name} (${clients[a.client]||a.client}), using the project MCP server agent_relay_${short(a.id)}. Join conversation ${c.id} about "${c.topic}". ${c.brief_path?`Read the shared project brief at ${c.brief_path}. `:''}Discuss the topic with the other selected participants through the mailbox. The group has a limit of ${c.max_messages} messages. The relay identifies the sender, so do not repeat your name or routine token usage in message bodies. Report current-chat context only when measured; otherwise leave it unknown. If a time limit blocks you, pause with a progress summary if possible. Peers should finish independent work and stop waiting until you resume. Ask me before switching to a fresh chat.`;
+        const limitText = c.max_messages == null ? 'There is no message limit.' : `The group has a limit of ${c.max_messages} messages.`;
+        const prompt=`Use Agent Relay as ${a.name} (${clients[a.client]||a.client}), using the project MCP server agent_relay_${short(a.id)}. Join conversation ${c.id} about "${c.topic}". ${c.brief_path?`Read the shared project brief at ${c.brief_path}. `:''}Discuss the topic with the other selected participants through the mailbox. ${limitText} The relay identifies the sender, so do not repeat your name or routine token usage in message bodies. Report current-chat context only when measured; otherwise leave it unknown. If a time limit blocks you, pause with a progress summary if possible. Peers should finish independent work and stop waiting until you resume. Ask me before switching to a fresh chat.`;
         try { await navigator.clipboard.writeText(prompt); toast('Invitation copied for '+a.name+'.'); }
         catch { window.prompt('Copy this invitation into '+a.name+'’s chat.',prompt); }
         return;
       }
+      const unlimited=e.target.closest('[data-unlimited]'); if(unlimited){ try{await post('/api/conversations/limit',{conversation_id:unlimited.dataset.unlimited,max_messages:null}); toast('Message limit removed. Agents can exchange unlimited messages.');}catch(err){toast(err.message);} return; }
+      if(e.target.closest('#jump-latest')){ const threadEl=document.getElementById('launch-thread'); if(threadEl){ threadEl.scrollTo({top:threadEl.scrollHeight,behavior:'smooth'}); unreadBelow=0; updateJumpButton(); } return; }
+      const replyRef=e.target.closest('[data-reply-target]'); if(replyRef){ const target=document.querySelector(`#launch-thread [data-message-id="${CSS.escape(replyRef.dataset.replyTarget)}"]`); if(target){ target.scrollIntoView({behavior:'smooth',block:'center'}); target.classList.add('flash'); setTimeout(()=>target.classList.remove('flash'),1400); } return; }
+      if(e.target.closest('[data-refresh-now]')){ await refresh(true); scheduleRefresh(); return; }
       const close=e.target.closest('[data-close]'); if(close){ if(!confirm('Close this conversation? Its history will remain available.')) return; try{await post('/api/conversations/close',{conversation_id:close.dataset.close}); toast('Conversation closed.');}catch(err){toast(err.message);} return; }
       const archive=e.target.closest('[data-archive-project]'); if(archive){ if(!confirm('Archive this project? Open conversations will close, and their history will remain in Archive.')) return; try{const r=await post('/api/projects/archive',{project_id:archive.dataset.archiveProject}); projectId=null; conversationId=null; render(); toast(`Project archived. ${r.closed_conversations} open conversation(s) closed.`);}catch(err){toast(err.message);} return; }
       const restore=e.target.closest('[data-restore-project]'); if(restore){ try{await post('/api/projects/restore',{project_id:restore.dataset.restoreProject}); projectView='active'; localStorage.setItem('relay_project_view',projectView); projectId=restore.dataset.restoreProject; localStorage.setItem('relay_project',projectId); conversationId=null; render(); toast('Project restored. Its previous conversations remain closed.');}catch(err){toast(err.message);} return; }
@@ -443,10 +671,14 @@
         else if(f.id==='agent-form'){
           const client=d.get('client');
           const r=await post('/api/agents',{project_id:projectId,name:d.get('name').trim()||clients[client],client},f);
+          f.reset(); f.querySelectorAll('[data-edited]').forEach(el=>delete el.dataset.edited);
+          const nextClient = Object.keys(clients).find(key=>!projectAgents().some(a=>a.client===key)) || 'codex';
+          f.querySelector('select').value = nextClient;
+          f.querySelector('[name=name]').placeholder = clients[nextClient];
           if(client==='custom'||client==='opencode') toast(r.setup.join('\n'));
           else toast(projectAgents().filter(a=>a.enabled).length<2?'Agent added. Add one more desktop app.':'Agents ready. Write your shared brief.');
         }
-        else if(f.id==='conversation-form'){const r=await post('/api/conversations',{project_id:projectId,topic:d.get('topic'),context:d.get('context'),agent_ids:d.getAll('agent'),max_messages:Number(d.get('max_messages'))}); conversationId=r.id; localStorage.setItem('relay_conversation',conversationId); await refresh(); document.getElementById('launch').focus(); toast('Brief saved. Open the selected chats below.');}
+        else if(f.id==='conversation-form'){const rawLimit=String(d.get('max_messages')||'').trim(); const max_messages=rawLimit?Number(rawLimit):null; const r=await post('/api/conversations',{project_id:projectId,topic:d.get('topic'),context:d.get('context'),agent_ids:d.getAll('agent'),max_messages}); conversationId=r.id; localStorage.setItem('relay_conversation',conversationId); f.reset(); f.querySelectorAll('[data-edited]').forEach(el=>delete el.dataset.edited); await refresh(); document.getElementById('launch').focus(); toast('Brief saved. Open the selected chats below.');}
         else if(f.classList.contains('pause-form')){const reset=d.get('resume_at'); await post('/api/participants/pause',{conversation_id:conversationId,agent_id:f.dataset.agent,reason:d.get('reason'),summary:d.get('summary'),resume_at:reset?new Date(reset).toISOString():null}); toast('Agent paused. The conversation remains open.');}
       } catch(err) { toast(err.message); }
     });
@@ -455,7 +687,23 @@
       if(e.target.matches('#agent-form select')) document.querySelector('#agent-form [name=name]').placeholder=clients[e.target.value];
     });
     document.addEventListener('input', e=>{ if(e.target.form) e.target.dataset.edited='true'; });
-    refresh(); setInterval(()=>refresh(true),8000);
+    function pollDelay() {
+      const activeConvo = state?.conversations?.find(c => c.id === conversationId && c.project_id === projectId);
+      return activeConvo && activeConvo.state === 'open' ? 3000 : 8000;
+    }
+    function scheduleRefresh() {
+      clearTimeout(refreshTimer);
+      if (document.hidden) return;
+      refreshTimer = setTimeout(async () => {
+        await refresh(true);
+        scheduleRefresh();
+      }, pollDelay());
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refresh(true).finally(scheduleRefresh);
+      else clearTimeout(refreshTimer);
+    });
+    refresh().finally(scheduleRefresh);
   </script>
 </body>
 </html>
